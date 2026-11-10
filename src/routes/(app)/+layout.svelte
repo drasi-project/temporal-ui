@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  import { afterNavigate, goto } from '$app/navigation';
+  import { afterNavigate, goto, invalidateAll } from '$app/navigation';
   import { page, updated } from '$app/state';
 
   import BottomNavigation from '$lib/components/bottom-nav.svelte';
@@ -14,6 +14,7 @@
   import SkipNavigation from '$lib/components/skip-nav.svelte';
   import TopNavigation from '$lib/components/top-nav.svelte';
   import UpgradeNotice from '$lib/components/upgrade-notice.svelte';
+  import Alert from '$lib/holocene/alert.svelte';
   import ErrorBoundary from '$lib/holocene/error-boundary.svelte';
   import MainContentContainer from '$lib/holocene/main-content-container.svelte';
   import NavigationItem from '$lib/holocene/navigation/navigation-item.svelte';
@@ -21,6 +22,7 @@
   import UserMenuMobile from '$lib/holocene/user-menu-mobile.svelte';
   import UserMenu from '$lib/holocene/user-menu.svelte';
   import { translate } from '$lib/i18n/translate';
+  import { Button } from '$lib/io/button';
   import {
     IconAgent,
     IconArchive,
@@ -36,6 +38,7 @@
     IconTemporalWorker,
     IconTemporalWorkflow,
   } from '$lib/io/icon';
+  import { methodAllowed } from '$lib/services/drasi-service';
   import { authUser, logout as logoutAuthUser } from '$lib/stores/auth-user';
   import { inProgressBatchOperation } from '$lib/stores/batch-operations';
   import {
@@ -65,6 +68,12 @@
     routeForWorkerDeployments,
     routeForWorkers,
     routeForWorkflows,
+  } from '$lib/utilities/route-for';
+  import {
+    routeForDrasiPlugins,
+    routeForDrasiQueries,
+    routeForDrasiSources,
+    routeForDrasiWatches,
   } from '$lib/utilities/route-for';
   import { minimumVersionRequired } from '$lib/utilities/version-check';
 
@@ -177,6 +186,7 @@
         label: translate('common.namespaces'),
         isActive: (path) =>
           path.includes(namespacesRoute) &&
+          !path.includes('/drasi/') &&
           !path.includes(workflowsRoute) &&
           !path.includes(agentsRoute) &&
           !path.includes(schedulesRoute) &&
@@ -302,9 +312,57 @@
   };
 
   let routes = $derived(getRoutes(activeNamespaceName));
-  let linkList = $derived(
+  const drasiCapabilities = $derived(
+    page.data.drasi?.kind === 'ready' ? page.data.drasi.value : undefined,
+  );
+  const pluginCapabilities = $derived(
+    page.data.drasiPlugins?.kind === 'ready'
+      ? page.data.drasiPlugins.value
+      : undefined,
+  );
+  const primaryLinks = $derived(
     getNavPrimaryLinks(routes, !!$inProgressBatchOperation),
   );
+  let linkList = $derived([
+    ...primaryLinks.slice(0, 2),
+    {
+      href: routeForDrasiSources({ namespace: activeNamespaceName }),
+      Icon: IconTemporalNamespaces,
+      label: translate('drasi.sources'),
+      testId: 'drasi-sources-button',
+      hidden: !methodAllowed(drasiCapabilities, 'WatchService', 'ListSources'),
+      isActive: (path: string) => path.includes('/drasi/sources'),
+    },
+    {
+      href: routeForDrasiQueries({ namespace: activeNamespaceName }),
+      Icon: IconTemporalWorkflow,
+      label: translate('drasi.queries'),
+      testId: 'drasi-queries-button',
+      hidden: !methodAllowed(drasiCapabilities, 'WatchService', 'ListQueries'),
+      isActive: (path: string) => path.includes('/drasi/queries'),
+    },
+    {
+      href: routeForDrasiWatches({ namespace: activeNamespaceName }),
+      Icon: IconTemporalSchedules,
+      label: translate('drasi.watches'),
+      testId: 'drasi-watches-button',
+      hidden: !methodAllowed(drasiCapabilities, 'WatchService', 'ListWatches'),
+      isActive: (path: string) => path.includes('/drasi/watches'),
+    },
+    {
+      href: routeForDrasiPlugins(),
+      Icon: IconTemporalWorker,
+      label: translate('drasi.plugins'),
+      testId: 'drasi-plugins-button',
+      hidden: !methodAllowed(
+        pluginCapabilities,
+        'PluginService',
+        'ListPlugins',
+      ),
+      isActive: (path: string) => path.includes('/drasi/plugins'),
+    },
+    ...primaryLinks.slice(2),
+  ]);
   let linkListForSecondGroup = $derived(
     getNavSecondaryLinks(routes, !!$inProgressBatchOperation),
   );
@@ -332,11 +390,26 @@
       standaloneActivitiesRoute,
       standaloneNexusOperationsRoute,
       catalogRoute,
+      routeForDrasiSources({ namespace: activeNamespaceName }),
+      routeForDrasiQueries({ namespace: activeNamespaceName }),
+      routeForDrasiWatches({ namespace: activeNamespaceName }),
     ].some((route) => page.url.href.includes(route)),
   );
 
   function getCurrentHref(namespace: string) {
     const namespacePages = [
+      {
+        subPath: 'drasi/sources',
+        fullRoute: routeForDrasiSources({ namespace }),
+      },
+      {
+        subPath: 'drasi/queries',
+        fullRoute: routeForDrasiQueries({ namespace }),
+      },
+      {
+        subPath: 'drasi/watches',
+        fullRoute: routeForDrasiWatches({ namespace }),
+      },
       {
         subPath: 'agents',
         fullRoute: routeForAgents({ namespace }),
@@ -476,6 +549,26 @@
         class="flex h-full w-full flex-col gap-4 p-4 md:px-8 md:pb-0 md:pt-8"
       >
         <ErrorBoundary>
+          {#each [{ label: translate('drasi.title'), state: page.data.drasi }, { label: translate('drasi.plugins'), state: page.data.drasiPlugins }] as capability (capability.label)}
+            {#if capability.state?.kind === 'error'}
+              <Alert intent="warning">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <p>
+                    {translate('drasi.capability-navigation-error', {
+                      area: capability.label,
+                    })}
+                    {capability.state.message}
+                  </p>
+                  <Button
+                    size="sm"
+                    colorScheme="secondary"
+                    onclick={() => invalidateAll()}
+                    >{translate('drasi.retry-capabilities')}</Button
+                  >
+                </div>
+              </Alert>
+            {/if}
+          {/each}
           {@render children()}
         </ErrorBoundary>
         <!--
@@ -489,9 +582,7 @@
     {#snippet footer()}
       <BottomNavigation {namespaceList} {isCloud} {showNamespacePicker}>
         {#snippet linksSnippet()}
-          {#each [...linkListForSecondGroup]
-            .filter((item) => !item.hidden)
-            .reverse() as link, i (i)}
+          {#each linkList.filter((item) => !item.hidden) as link, i (i)}
             <NavigationItem
               {...link}
               link={link.href}
@@ -501,9 +592,7 @@
 
           <hr class="border-primary" />
 
-          {#each [...linkList]
-            .filter((item) => !item.hidden)
-            .reverse() as link, i (i)}
+          {#each linkListForSecondGroup.filter((item) => !item.hidden) as link, i (i)}
             <NavigationItem
               {...link}
               link={link.href}
