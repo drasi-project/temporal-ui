@@ -211,8 +211,6 @@
       <dl class="grid grid-cols-[auto_1fr] gap-2 text-sm">
         <dt>{t('drasi.trusted-catalogs')}</dt>
         <dd>{plugin.catalogId}</dd>
-        <dt>{t('drasi.signer')}</dt>
-        <dd class="break-all">{plugin.signerIdentity || t('drasi.unknown')}</dd>
         <dt>{t('drasi.digest')}</dt>
         <dd class="break-all">{plugin.digest}</dd>
         <dt>{t('drasi.platform')}</dt>
@@ -236,7 +234,7 @@
       {#if !plugin.descriptors?.length}<p class="text-sm">
           {t('drasi.schemas-unavailable')}
         </p>{/if}
-      {#each plugin.descriptors ?? [] as descriptor (descriptor.component)}
+      {#each plugin.descriptors ?? [] as descriptor (`${descriptor.category}/${descriptor.component}`)}
         <details>
           <summary>{descriptor.component} / {descriptor.category}</summary>
           <pre class="overflow-auto text-xs">{JSON.stringify(
@@ -316,10 +314,6 @@
               : host.state
                   .replace('PLUGIN_HOST_STATE_', '')
                   .replaceAll('_', ' ')}
-          </dd>
-          <dt>{t('drasi.verified-signer')}</dt>
-          <dd class="break-all">
-            {host.verifiedSignerIdentity || t('drasi.unknown')}
           </dd>
           <dt>{t('drasi.health')}</dt>
           <dd>{host.message || t('drasi.unknown')}</dd>

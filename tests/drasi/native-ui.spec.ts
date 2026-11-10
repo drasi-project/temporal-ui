@@ -26,6 +26,18 @@ const resourceSchema = z.object({
   revision: z.string(),
   status: z.object({ state: z.string().optional() }).optional(),
 });
+const executionSchema = z.object({
+  workflowId: z.string().min(1),
+  runId: z.string().min(1),
+});
+const deliverySchema = z.object({
+  state: z.string(),
+  execution: executionSchema.partial({ runId: true }).optional(),
+});
+const expectNoSigningRefusal = (message?: string) =>
+  expect(message ?? '').not.toMatch(
+    /unsigned native plugins are not allowed|signature verification failed|missing signature|signature (?:is )?required/i,
+  );
 
 test('native Sources, Queries, recurring and once Watches use the real Go gateway and SDK worker', async ({
   page,
@@ -58,19 +70,97 @@ test('native Sources, Queries, recurring and once Watches use the real Go gatewa
     '/drasi.watch.v1.WatchService/CreateWatch',
   );
 
-  await page.goto(`${ns}/sources`);
+  for (const width of [1280, 542]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page).toHaveURL(
+      new URL(
+        `/namespaces/${encodeURIComponent(fixture.namespace)}/workflows`,
+        page.url(),
+      ).href,
+    );
+    if (width < 768) {
+      await page
+        .getByRole('button', { name: 'Navigation menu', exact: true })
+        .click();
+      const menu = page.locator('[data-nav="open"]:visible');
+      await expect(
+        menu.getByRole('link', { name: 'Sources', exact: true }),
+      ).toBeVisible();
+      await expect(
+        menu.getByRole('link', { name: 'Queries', exact: true }),
+      ).toBeVisible();
+      await expect(
+        menu.getByRole('link', { name: 'Watches', exact: true }),
+      ).toBeVisible();
+      await expect(
+        menu.getByRole('link', { name: 'Plugins', exact: true }),
+      ).toBeVisible();
+      await menu.getByRole('link', { name: 'Sources', exact: true }).click();
+    } else {
+      await page
+        .locator('[data-testid="drasi-sources-button"]:visible a')
+        .click();
+    }
+    const workspace = page.getByRole('navigation', {
+      name: 'Drasi',
+      exact: true,
+    });
+    await expect(
+      workspace.getByRole('link', { name: 'Sources', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(
+      workspace.getByRole('link', { name: 'Queries', exact: true }),
+    ).toBeVisible();
+    await expect(
+      workspace.getByRole('link', { name: 'Watches', exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Back to Workflows', exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Discover sources', exact: true }),
+    ).toBeVisible();
+    const schema = page
+      .getByRole('article', { name: 'Temporal execution state', exact: true })
+      .getByTestId('graph-schema');
+    await schema.locator('summary').first().click();
+    for (const label of ['Workflow', 'Activity', 'Timer', 'Fact']) {
+      await schema.getByRole('button', { name: label, exact: true }).click();
+      await expect(
+        schema.getByRole('table', { name: `${label} fields`, exact: true }),
+      ).toBeVisible();
+      await expect(
+        schema.getByText('namespace_id', { exact: true }),
+      ).toBeVisible();
+    }
+    await mkdir('audits', { recursive: true });
+    await page.screenshot({
+      path: `audits/drasi-ux-sources-${width}.png`,
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(
     page.getByRole('heading', { name: 'Sources', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.locator('#source-id').fill(sourceId);
+  const sourceForm = page
+    .locator('form')
+    .filter({ has: page.locator('#source-id') });
+  await expect(sourceForm.getByTestId('graph-schema')).not.toHaveAttribute(
+    'open',
+  );
+  await sourceForm.locator('#source-id').fill(sourceId);
   await expect(
-    page.getByText('No plugin installation is required.', { exact: false }),
+    sourceForm.getByText('No plugin installation is required.', {
+      exact: false,
+    }),
   ).toBeVisible();
   await expect(
-    page.locator('#source-type option[value=external]'),
+    sourceForm.locator('#source-type option[value=external]'),
   ).toHaveJSProperty('disabled', capabilities.externalSources !== true);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await sourceForm.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: sourceId, exact: true }),
   ).toBeVisible();
@@ -89,18 +179,46 @@ test('native Sources, Queries, recurring and once Watches use the real Go gatewa
   ).toBeVisible();
   console.info('Source detail shows observed runtime state.');
 
-  await page.goto(`${ns}/queries`);
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.locator('#query-id').fill(queryId);
-  await page.locator('#query-text').fill(queryText);
-  await page.locator(`#query-source-${sourceId}`).press('Space');
+  const savedSource = resourceSchema.parse(
+    await (await request.get(`${api}/sources/${sourceId}`)).json(),
+  );
+  await page.getByRole('link', { name: 'Create query', exact: true }).click();
+  const queryForm = page
+    .locator('form')
+    .filter({ has: page.locator('#query-id') });
+  await queryForm.locator('#query-id').fill(queryId);
   await expect(
-    page.getByRole('checkbox', {
+    queryForm.getByRole('checkbox', {
       name: new RegExp(`^${sourceId} \\(Revision `),
     }),
   ).toBeChecked();
+  await expect(queryForm.locator('#query-source-revision-0')).toHaveValue(
+    savedSource.revision,
+  );
+  await queryForm
+    .getByRole('button', { name: 'Workflow identities', exact: true })
+    .click();
+  await expect(queryForm.locator('#query-text')).toHaveValue(
+    'MATCH (w:Workflow)\nRETURN w.workflow_id AS workflow_id, w.run_id AS run_id',
+  );
+  const reference = queryForm.getByTestId('graph-schema');
+  await expect(reference).toBeVisible();
+  await expect(reference).not.toHaveAttribute('open');
+  await reference.locator('summary').first().click();
+  await expect(
+    reference.getByRole('table', { name: 'Workflow fields', exact: true }),
+  ).toBeVisible();
+  await reference.locator('summary').first().click();
+  for (const width of [542, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({
+      path: `audits/drasi-ux-query-${width}.png`,
+      fullPage: true,
+    });
+  }
+  await queryForm.locator('#query-text').fill(queryText);
   console.info('Configured native query with pinned source revision.');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await queryForm.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: queryId, exact: true }),
   ).toBeVisible();
@@ -113,10 +231,15 @@ test('native Sources, Queries, recurring and once Watches use the real Go gatewa
     .toBe('LIFECYCLE_STATE_RUNNING');
   console.info('Observed query running.');
 
-  await page.goto(`${ns}/watches`);
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const savedQuery = resourceSchema.parse(
+    await (await request.get(`${api}/queries/${queryId}`)).json(),
+  );
+  await page.getByRole('link', { name: 'Create watch', exact: true }).click();
   await page.locator('#watch-id').fill(watchId);
-  await page.locator('#watch-query').selectOption(queryId);
+  await expect(page.locator('#watch-query')).toHaveValue(queryId);
+  await expect(page.locator('#watch-query-revision')).toHaveValue(
+    savedQuery.revision,
+  );
   await expect(
     page.getByRole('checkbox', {
       name: 'Include existing matches',
@@ -152,23 +275,15 @@ test('native Sources, Queries, recurring and once Watches use the real Go gatewa
       );
       const body = z
         .object({
-          deliveries: z
-            .array(
-              z.object({
-                state: z.string(),
-                execution: z
-                  .object({ workflowId: z.string(), runId: z.string() })
-                  .optional(),
-              }),
-            )
-            .optional(),
+          deliveries: z.array(deliverySchema).optional(),
         })
         .parse(await response.json());
       return (
-        body.deliveries?.filter(
-          (item) =>
-            item.state === 'DELIVERY_STATE_DELIVERED' && item.execution?.runId,
-        ).length ?? 0
+        body.deliveries?.filter((item) => {
+          if (item.state !== 'DELIVERY_STATE_DELIVERED') return false;
+          executionSchema.parse(item.execution);
+          return true;
+        }).length ?? 0
       );
     })
     .toBeGreaterThan(0);
@@ -310,24 +425,14 @@ test('native Sources, Queries, recurring and once Watches use the real Go gatewa
       const deliveries =
         z
           .object({
-            deliveries: z
-              .array(
-                z.object({
-                  state: z.string(),
-                  execution: z
-                    .object({ workflowId: z.string(), runId: z.string() })
-                    .optional(),
-                }),
-              )
-              .optional(),
+            deliveries: z.array(deliverySchema).optional(),
           })
           .parse(await response.json()).deliveries ?? [];
-      return deliveries.some(
-        (delivery) =>
-          delivery.state === 'DELIVERY_STATE_DELIVERED' &&
-          delivery.execution?.workflowId === swsWorkflow &&
-          Boolean(delivery.execution.runId),
-      );
+      return deliveries.some((delivery) => {
+        if (delivery.state !== 'DELIVERY_STATE_DELIVERED') return false;
+        const execution = executionSchema.parse(delivery.execution);
+        return execution.workflowId === swsWorkflow;
+      });
     })
     .toBe(true);
   await expect
@@ -342,7 +447,7 @@ test('native Sources, Queries, recurring and once Watches use the real Go gatewa
     .toBe('WORKFLOW_EXECUTION_STATUS_COMPLETED');
 });
 
-test('trusted catalog discovery reports actual compatibility or host refusal without false success', async ({
+test('configured catalog discovery reports actual compatibility or host refusal without signing', async ({
   page,
   request,
 }) => {
@@ -375,6 +480,9 @@ test('trusted catalog discovery reports actual compatibility or host refusal wit
     page.getByText('Only administrator-configured OCI or local catalogs', {
       exact: false,
     }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Plugin signatures are not required.', { exact: false }),
   ).toBeVisible();
   await page.locator('#plugin-catalog').selectOption(catalogs[0].id);
   const discoveryResponse = page.waitForResponse(
@@ -420,13 +528,14 @@ test('trusted catalog discovery reports actual compatibility or host refusal wit
   const current = pluginSchema.parse(await details.json());
   expect(current.digest).toBe(plugin.digest);
   expect(current.compatible).toBe(plugin.compatible);
+  expectNoSigningRefusal(current.message);
   let refusal = card.getByText('Incompatible', { exact: true });
   if (!current.compatible) {
     const message = z.string().min(1).parse(current.message);
     await expect(refusal).toBeVisible();
     await expect(card.getByText(message, { exact: true })).toBeVisible();
     await expect(
-      card.getByRole('button', { name: 'Verify and install', exact: true }),
+      card.getByRole('button', { name: 'Install', exact: true }),
     ).toBeDisabled();
     expect(current.descriptors ?? []).toHaveLength(0);
     await expect(card.getByText('LOADED', { exact: true })).toHaveCount(0);
@@ -439,9 +548,7 @@ test('trusted catalog discovery reports actual compatibility or host refusal wit
           '/api/v1/drasi/plugins/installations' &&
         response.request().method() === 'POST',
     );
-    await card
-      .getByRole('button', { name: 'Verify and install', exact: true })
-      .click();
+    await card.getByRole('button', { name: 'Install', exact: true }).click();
     expect((await installResponse).ok()).toBe(true);
     const installation = page
       .getByRole('region', { name: 'Installations', exact: true })
@@ -474,6 +581,9 @@ test('trusted catalog discovery reports actual compatibility or host refusal wit
         );
         expect(response.ok()).toBe(true);
         const observation = observationSchema.parse(await response.json());
+        for (const host of observation.hosts ?? []) {
+          expectNoSigningRefusal(host.message);
+        }
         return (
           observation.hosts?.some(
             (host) =>
@@ -512,5 +622,35 @@ test('trusted catalog discovery reports actual compatibility or host refusal wit
   await refusal.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: 'audits/drasi-real-plugin-refusal.png',
+  });
+  await page.goto(`${ns}/sources`);
+  const sourceCatalog = page.getByRole('region', {
+    name: 'Discover sources',
+    exact: true,
+  });
+  const connector = sourceCatalog
+    .getByRole('article', {
+      name: `${plugin.id} ${plugin.version}`,
+      exact: true,
+    })
+    .first();
+  await expect(connector).toBeVisible();
+  await expect(
+    connector.getByRole('button', { name: 'Create source', exact: true }),
+  ).toBeDisabled();
+  if (!current.compatible) {
+    await expect(
+      connector.getByText(z.string().min(1).parse(current.message), {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(pluginWrites).toEqual([]);
+  }
+  await expect(
+    sourceCatalog.getByRole('link', { name: 'Manage plugins', exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: 'audits/drasi-ux-source-connectors.png',
+    fullPage: true,
   });
 });

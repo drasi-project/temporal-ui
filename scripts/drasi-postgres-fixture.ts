@@ -50,9 +50,7 @@ const fixtureSchema = z.object({
   consumerWorkflowType: required,
   signalWorkflowId: required,
   signalName: required,
-  postgres: z
-    .strictObject({ source: component, bootstrap: component })
-    .refine(({ source, bootstrap }) => source.digest !== bootstrap.digest),
+  postgres: z.strictObject({ source: component, bootstrap: component }),
 });
 const row = z.strictObject({
   item_id: required,
@@ -72,6 +70,33 @@ const operationSchema = z.enum(['insert', 'update', 'delete']);
 const receiptSchema = z.strictObject({
   runId: runIdSchema,
   operation: operationSchema,
+});
+
+export const postgresHistorySchema = z.object({
+  history: z.object({
+    events: z.array(
+      z.object({
+        workflowExecutionStartedEventAttributes: z
+          .object({
+            input: z
+              .object({ payloads: z.array(z.unknown()).min(1) })
+              .optional(),
+          })
+          .optional(),
+        workflowExecutionSignaledEventAttributes: z
+          .object({
+            signalName: z.string(),
+            input: z.object({ payloads: z.array(z.unknown()).min(1) }),
+          })
+          .optional(),
+        workflowExecutionCompletedEventAttributes: z
+          .object({
+            result: z.object({ payloads: z.array(z.unknown()).min(1) }),
+          })
+          .optional(),
+      }),
+    ),
+  }),
 });
 
 export type PostgresFixture = z.infer<typeof fixtureSchema>;
@@ -118,9 +143,25 @@ export const decodePostgresResult = (
 export const parsePostgresFixture = (value: unknown): PostgresFixture => {
   const result = fixtureSchema.safeParse(value);
   if (!result.success) {
-    throw new Error('A valid private signed PostgreSQL fixture is required.');
+    throw new Error('A valid private PostgreSQL fixture is required.');
   }
   return result.data;
+};
+
+export const isPostgresPluginLoaded = (
+  value: unknown,
+  digest: string,
+): boolean => {
+  const observed = z
+    .object({
+      plugin: z.object({ digest: z.literal(digest) }),
+      hosts: z.array(z.object({ state: z.string().optional() })).optional(),
+    })
+    .parse(value);
+  return (
+    !!observed.hosts?.length &&
+    observed.hosts.every((host) => host.state === 'PLUGIN_HOST_STATE_LOADED')
+  );
 };
 
 const samePin = (

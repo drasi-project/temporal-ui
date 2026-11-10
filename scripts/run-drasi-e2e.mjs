@@ -178,6 +178,7 @@ try {
     env: {
       ...process.env,
       TEMPORAL_ADDRESS: manifest.temporalAddress,
+      TEMPORAL_DEFAULT_NAMESPACE: manifest.namespace,
       TEMPORAL_UI_PORT: String(port),
       TEMPORAL_UI_ENABLED: 'true',
       TEMPORAL_UI_PUBLIC_PATH: '',

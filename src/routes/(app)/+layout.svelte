@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  import { afterNavigate, goto } from '$app/navigation';
+  import { afterNavigate, goto, invalidateAll } from '$app/navigation';
   import { page, updated } from '$app/state';
 
   import BottomNavigation from '$lib/components/bottom-nav.svelte';
@@ -14,6 +14,7 @@
   import SkipNavigation from '$lib/components/skip-nav.svelte';
   import TopNavigation from '$lib/components/top-nav.svelte';
   import UpgradeNotice from '$lib/components/upgrade-notice.svelte';
+  import Alert from '$lib/holocene/alert.svelte';
   import ErrorBoundary from '$lib/holocene/error-boundary.svelte';
   import MainContentContainer from '$lib/holocene/main-content-container.svelte';
   import NavigationItem from '$lib/holocene/navigation/navigation-item.svelte';
@@ -21,6 +22,7 @@
   import UserMenuMobile from '$lib/holocene/user-menu-mobile.svelte';
   import UserMenu from '$lib/holocene/user-menu.svelte';
   import { translate } from '$lib/i18n/translate';
+  import { Button } from '$lib/io/button';
   import {
     IconAgent,
     IconArchive,
@@ -318,8 +320,11 @@
       ? page.data.drasiPlugins.value
       : undefined,
   );
+  const primaryLinks = $derived(
+    getNavPrimaryLinks(routes, !!$inProgressBatchOperation),
+  );
   let linkList = $derived([
-    ...getNavPrimaryLinks(routes, !!$inProgressBatchOperation),
+    ...primaryLinks.slice(0, 2),
     {
       href: routeForDrasiSources({ namespace: activeNamespaceName }),
       Icon: IconTemporalNamespaces,
@@ -356,6 +361,7 @@
       ),
       isActive: (path: string) => path.includes('/drasi/plugins'),
     },
+    ...primaryLinks.slice(2),
   ]);
   let linkListForSecondGroup = $derived(
     getNavSecondaryLinks(routes, !!$inProgressBatchOperation),
@@ -543,6 +549,26 @@
         class="flex h-full w-full flex-col gap-4 p-4 md:px-8 md:pb-0 md:pt-8"
       >
         <ErrorBoundary>
+          {#each [{ label: translate('drasi.title'), state: page.data.drasi }, { label: translate('drasi.plugins'), state: page.data.drasiPlugins }] as capability (capability.label)}
+            {#if capability.state?.kind === 'error'}
+              <Alert intent="warning">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <p>
+                    {translate('drasi.capability-navigation-error', {
+                      area: capability.label,
+                    })}
+                    {capability.state.message}
+                  </p>
+                  <Button
+                    size="sm"
+                    colorScheme="secondary"
+                    onclick={() => invalidateAll()}
+                    >{translate('drasi.retry-capabilities')}</Button
+                  >
+                </div>
+              </Alert>
+            {/if}
+          {/each}
           {@render children()}
         </ErrorBoundary>
         <!--
@@ -556,9 +582,7 @@
     {#snippet footer()}
       <BottomNavigation {namespaceList} {isCloud} {showNamespacePicker}>
         {#snippet linksSnippet()}
-          {#each [...linkListForSecondGroup]
-            .filter((item) => !item.hidden)
-            .reverse() as link, i (i)}
+          {#each linkList.filter((item) => !item.hidden) as link, i (i)}
             <NavigationItem
               {...link}
               link={link.href}
@@ -568,9 +592,7 @@
 
           <hr class="border-primary" />
 
-          {#each [...linkList]
-            .filter((item) => !item.hidden)
-            .reverse() as link, i (i)}
+          {#each linkListForSecondGroup.filter((item) => !item.hidden) as link, i (i)}
             <NavigationItem
               {...link}
               link={link.href}

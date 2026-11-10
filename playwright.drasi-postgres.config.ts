@@ -6,7 +6,7 @@ if (
   !process.env.DRASI_FIXTURE_MANIFEST
 ) {
   throw new Error(
-    'Positive PostgreSQL proof requires DRASI_POSTGRES_E2E=1, a real gateway and a private compatible signed fixture.',
+    'Positive PostgreSQL proof requires DRASI_POSTGRES_E2E=1, a real gateway and a private compatible PostgreSQL fixture.',
   );
 }
 
@@ -30,7 +30,7 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'real signed PostgreSQL gateway',
+      name: 'real PostgreSQL gateway',
       use: { ...devices['Desktop Chrome'] },
     },
   ],

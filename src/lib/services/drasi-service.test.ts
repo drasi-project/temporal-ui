@@ -1,5 +1,5 @@
 import { SourceSpec } from '@drasi-project/temporal-watch-contracts/v1';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createDrasiClient,
@@ -23,6 +23,8 @@ const source = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
+
+afterEach(() => vi.useRealTimers());
 
 describe('Drasi generated contract client', () => {
   it('uses the canonical API origin/basepath and encodes namespace and resource once', async () => {
@@ -140,6 +142,113 @@ describe('Drasi generated contract client', () => {
       ),
     ).toEqual({ kind: 'error', message: 'denied' });
   });
+
+  it('recovers the actual caller-filtered capability grant after transient busy reads', async () => {
+    vi.useFakeTimers();
+    const capabilities = {
+      enabled: true,
+      allowedMethods: ['/drasi.watch.v1.PluginService/ListPlugins'],
+    };
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce({
+        statusCode: 429,
+        message: 'Plugin operation in progress',
+      })
+      .mockRejectedValueOnce({
+        statusCode: 429,
+        message: 'Plugin operation in progress',
+      })
+      .mockResolvedValue(capabilities);
+    const result = fetchDrasiCapabilities(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(load).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(result).resolves.toEqual({
+      kind: 'ready',
+      value: capabilities,
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds busy capability retries and preserves the actual terminal error', async () => {
+    vi.useFakeTimers();
+    const load = vi
+      .fn()
+      .mockRejectedValue({ statusCode: 429, message: 'Still busy' });
+    const result = fetchDrasiCapabilities(load);
+    const settled = vi.fn();
+    void result.then(settled);
+    await vi.advanceTimersByTimeAsync(15_749);
+    expect(settled).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(7);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual({
+      kind: 'error',
+      message: 'Still busy',
+    });
+    expect(load).toHaveBeenCalledTimes(8);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('survives a ten-second metadata busy window without inventing a navigation grant', async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const capabilities = {
+      enabled: true,
+      allowedMethods: ['/drasi.watch.v1.PluginService/ListPlugins'],
+    };
+    const load = vi.fn(async () => {
+      if (Date.now() - startedAt < 10_000) {
+        throw { statusCode: 429, message: 'Plugin operation in progress' };
+      }
+      return capabilities;
+    });
+    const result = fetchDrasiCapabilities(load);
+    const settled = vi.fn();
+    void result.then(settled);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(result).resolves.toEqual({
+      kind: 'ready',
+      value: capabilities,
+    });
+  });
+
+  it.each([401, 403, 404, 500, 501])(
+    'never retries a non-busy capability response %s',
+    async (statusCode) => {
+      const load = vi
+        .fn()
+        .mockRejectedValue({ statusCode, message: 'Unavailable' });
+      const state = await fetchDrasiCapabilities(load);
+      expect(state.kind).toBe(
+        [404, 501].includes(statusCode) ? 'unsupported' : 'error',
+      );
+      expect(load).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([401, 403])(
+    'stops retrying when busy becomes authorization failure %s',
+    async (statusCode) => {
+      vi.useFakeTimers();
+      const load = vi
+        .fn()
+        .mockRejectedValueOnce({ statusCode: 429, message: 'Busy' })
+        .mockRejectedValue({ statusCode, message: 'Denied' });
+      const result = fetchDrasiCapabilities(load);
+      await vi.advanceTimersByTimeAsync(250);
+      await expect(result).resolves.toEqual({
+        kind: 'error',
+        message: 'Denied',
+      });
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 
   it('gates operations by exact caller-filtered methods, not descriptor presence', () => {
     const capabilities = {

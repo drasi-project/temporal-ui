@@ -2,6 +2,7 @@
   import {
     type Capabilities,
     type Query,
+    type ResourceRef,
     Trigger,
     WatchSpec,
   } from '@drasi-project/temporal-watch-contracts/v1';
@@ -23,19 +24,27 @@
 
   let {
     initial,
+    initialQuery,
     queries,
     capabilities,
     disabled,
     onsubmit,
   }: {
     initial?: WatchSpec;
+    initialQuery?: ResourceRef;
     queries: Query[];
     capabilities: Capabilities;
     disabled: boolean;
     onsubmit: (id: string, spec: WatchSpec) => Promise<void>;
   } = $props();
   let id = $state('');
-  let draft = $state<WatchDraft>(emptyWatchDraft());
+  let draft = $state<WatchDraft>(
+    untrack(() => ({
+      ...emptyWatchDraft(),
+      queryId: initialQuery?.id ?? '',
+      queryRevision: initialQuery?.revision ?? '',
+    })),
+  );
   let advanced = $state(
     untrack(() =>
       initial ? JSON.stringify(WatchSpec.toJSON(initial), null, 2) : '',

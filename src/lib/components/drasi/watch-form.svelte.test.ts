@@ -1,4 +1,7 @@
-import type { WatchSpec } from '@drasi-project/temporal-watch-contracts/v1';
+import type {
+  ResourceRef,
+  WatchSpec,
+} from '@drasi-project/temporal-watch-contracts/v1';
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +12,7 @@ const render = (
   disabled = false,
   once = true,
   onsubmit = vi.fn<(id: string, spec: WatchSpec) => Promise<void>>(),
+  initialQuery?: ResourceRef,
 ) => {
   const target = document.createElement('div');
   document.body.appendChild(target);
@@ -16,6 +20,7 @@ const render = (
     target,
     props: {
       queries: [{ id: 'query', revision: '2' }],
+      initialQuery,
       capabilities: { enabled: true, once },
       disabled,
       onsubmit,
@@ -52,6 +57,18 @@ describe('native watch form', () => {
         '#watch-lifetime option[value=once]',
       )?.disabled,
     ).toBe(true);
+  });
+  it('preserves the exact handed-off query revision as a string', () => {
+    const target = render(false, true, vi.fn(), {
+      id: 'query',
+      revision: '9007199254740993',
+    });
+    expect(target.querySelector<HTMLSelectElement>('#watch-query')?.value).toBe(
+      'query',
+    );
+    expect(
+      target.querySelector<HTMLInputElement>('#watch-query-revision')?.value,
+    ).toBe('9007199254740993');
   });
   it('shows owner controls instead of a retargetable action for one-shot', () => {
     const target = render();

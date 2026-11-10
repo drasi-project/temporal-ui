@@ -2,7 +2,7 @@
 
 `watch-contract.tgz` is the unsigned, unpublished development package supplied by
 the Temporal Drasi workstream, not a public release or a trusted native plugin.
-SHA256: `5b427db4c7d216a8a5603378a26f94d1fe816e6b4659c04015649200c50dfa9d`.
+SHA256: `763235a29239a7002d2aeaac8470d66218ca8a6d1163eab21e15e4b13493e052`.
 
 Run `node scripts/verify-watch-contract.mjs` to verify it. Both languages consume
 this same artifact: the npm file dependency exposes generated TypeScript JSON

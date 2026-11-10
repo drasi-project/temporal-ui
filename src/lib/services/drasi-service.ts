@@ -273,16 +273,29 @@ export const createDrasiClient = (
   };
 };
 
+const capabilityRetryDelays = [250, 500, 1000, 2000, 4000, 4000, 4000];
+
 export const fetchDrasiCapabilities = async <T>(
   load: () => Promise<T>,
 ): Promise<CapabilityState<T>> => {
-  try {
-    return { kind: 'ready', value: await load() };
-  } catch (error) {
-    const status = z.object({ statusCode: z.number() }).safeParse(error);
-    if (status.success && [404, 501].includes(status.data.statusCode)) {
-      return { kind: 'unsupported' };
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return { kind: 'ready', value: await load() };
+    } catch (error) {
+      const status = z.object({ statusCode: z.number() }).safeParse(error);
+      const delay = capabilityRetryDelays[attempt];
+      if (
+        status.success &&
+        status.data.statusCode === 429 &&
+        delay !== undefined
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        continue;
+      }
+      if (status.success && [404, 501].includes(status.data.statusCode)) {
+        return { kind: 'unsupported' };
+      }
+      return { kind: 'error', message: errorMessage(error) };
     }
-    return { kind: 'error', message: errorMessage(error) };
   }
 };

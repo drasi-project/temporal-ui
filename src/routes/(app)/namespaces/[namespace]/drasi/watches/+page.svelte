@@ -4,6 +4,7 @@
     DeliveryState,
     InitialResults,
     type Query,
+    type ResourceRef,
     Watch,
     type WatchSpec,
   } from '@drasi-project/temporal-watch-contracts/v1';
@@ -14,6 +15,7 @@
   import ResourceStatus from '$lib/components/drasi/resource-status.svelte';
   import WatchForm from '$lib/components/drasi/watch-form.svelte';
   import PageTitle from '$lib/components/page-title.svelte';
+  import { resolveResourceHandoff } from '$lib/drasi/authoring';
   import { resourceIdSchema } from '$lib/drasi/forms';
   import Alert from '$lib/holocene/alert.svelte';
   import Checkbox from '$lib/holocene/checkbox.svelte';
@@ -26,7 +28,10 @@
     methodAllowed,
   } from '$lib/services/drasi-service';
   import { coreUserStore } from '$lib/stores/core-user';
-  import { routeForWorkflow } from '$lib/utilities/route-for';
+  import {
+    routeForDrasiQueries,
+    routeForWorkflow,
+  } from '$lib/utilities/route-for';
 
   const coreUser = coreUserStore();
   const namespace = $derived(page.params.namespace);
@@ -53,6 +58,7 @@
   let confirmation = $state<'delete' | 'cancel' | 'reset'>();
   let includeExisting = $state(false);
   let acknowledge = $state<Record<string, boolean>>({});
+  let initialQuery = $state<ResourceRef>();
 
   $effect(() => {
     const api = client;
@@ -64,10 +70,15 @@
     deliveries = [];
     api
       .listWatches()
-      .then((result) => {
+      .then(async (result) => {
         if (active) {
           items = result.watches ?? [];
           nextPage = result.nextPageToken ?? '';
+          if (
+            page.url.searchParams.has('queryId') ||
+            page.url.searchParams.has('queryRevision')
+          )
+            await edit();
         }
       })
       .catch((error) => {
@@ -134,6 +145,16 @@
           queries = [...queries, ...(result.queries ?? [])];
           token = result.nextPageToken ?? '';
         } while (token);
+      initialQuery = undefined;
+      if (!selected) {
+        const handoff = resolveResourceHandoff(page.url.searchParams, queries, {
+          id: 'queryId',
+          revision: 'queryRevision',
+        });
+        if (handoff.kind === 'ready') initialQuery = handoff.ref;
+        else if (handoff.kind !== 'none')
+          failure = t(`drasi.query-handoff-${handoff.kind}`);
+      }
       editing = true;
     });
   const save = async (id: string, spec: WatchSpec) => {
@@ -214,6 +235,7 @@
     >{t('drasi.refresh')}</Button
   >
 </header>
+<p class="mb-5 max-w-3xl text-secondary">{t('drasi.watches-description')}</p>
 {#if writeDisabled}<Alert intent="info" class="mb-4"
     >{t('drasi.read-only')}</Alert
   >{/if}
@@ -222,6 +244,9 @@
 <div class="grid gap-6 lg:grid-cols-[18rem_1fr]" aria-busy={busy}>
   <ResourceList
     {items}
+    title={t('drasi.watches')}
+    emptyTitle={t('drasi.watches-empty')}
+    emptyDescription={t('drasi.watches-empty-description')}
     selected={selected?.id}
     onselect={select}
     onnew={() => {
@@ -248,6 +273,7 @@
       >
       {#key selected?.id}<WatchForm
           initial={selected?.spec}
+          {initialQuery}
           {queries}
           {capabilities}
           disabled={busy ||
@@ -255,6 +281,19 @@
             !allowed(selected ? 'UpdateWatch' : 'CreateWatch')}
           onsubmit={save}
         />{/key}
+    {:else if !selected}
+      <div
+        class="flex flex-col items-start gap-4 rounded-lg border border-dashed border-primary p-6"
+      >
+        <h2>{t('drasi.watches-empty')}</h2>
+        <p class="max-w-xl text-sm text-secondary">
+          {t('drasi.watches-empty-description')}
+        </p>
+        {#if allowed('ListQueries')}<Link
+            href={routeForDrasiQueries({ namespace })}
+            >{t('drasi.queries')}</Link
+          >{/if}
+      </div>
     {:else if selected}
       <h2>{selected.id}</h2>
       <ResourceStatus

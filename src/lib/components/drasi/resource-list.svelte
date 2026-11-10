@@ -11,6 +11,9 @@
     nextPage,
     onmore,
     busy,
+    title,
+    emptyTitle = t('drasi.no-resources'),
+    emptyDescription,
   }: {
     items: { id?: string; revision?: string }[];
     selected?: string;
@@ -20,14 +23,27 @@
     nextPage?: string;
     onmore: () => void;
     busy: boolean;
+    title?: string;
+    emptyTitle?: string;
+    emptyDescription?: string;
   } = $props();
 </script>
 
-<div class="flex flex-col gap-3">
+<div
+  class="flex flex-col gap-3 rounded-lg border border-primary bg-surface-primary p-4"
+>
+  {#if title}<h2 class="text-base font-semibold">{title}</h2>{/if}
   <Button onclick={onnew} disabled={!canCreate || busy}
     >{t('drasi.create')}</Button
   >
-  {#if !items.length}<p>{t('drasi.no-resources')}</p>{/if}
+  {#if !items.length && !busy}
+    <div class="flex flex-col gap-2 py-3 text-sm">
+      <p class="font-medium">{emptyTitle}</p>
+      {#if emptyDescription}<p class="text-secondary">
+          {emptyDescription}
+        </p>{/if}
+    </div>
+  {/if}
   <ul class="flex flex-col gap-2">
     {#each items as item (item.id)}
       <li>

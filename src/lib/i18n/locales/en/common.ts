@@ -1,6 +1,8 @@
 export const Namespace = 'common' as const;
 
 export const Strings = {
+  menu: 'Menu',
+  'navigation-menu': 'Navigation menu',
   loading: 'Loading...',
   filtering: 'filtering',
   filter: 'Filter',

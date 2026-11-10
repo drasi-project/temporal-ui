@@ -146,13 +146,14 @@
       'focus-visible:[&_[role=button]]:outline-none focus-visible:[&_[role=button]]:ring-2 focus-visible:[&_[role=button]]:ring-interactive-primary focus-visible:[&_a]:outline-none focus-visible:[&_a]:ring-2 focus-visible:[&_a]:ring-interactive-primary',
     )}
     data-nav="open"
+    id="bottom-navigation-menu"
     in:slide={{ duration: 200, delay: 0 }}
     out:slide={{ duration: 200, delay: 0 }}
   >
     {#if linksContent}
       {@render linksContent({ open: viewLinks, closeMenu })}
     {:else if viewLinks}
-      <div class="flex flex-col gap-6 px-4 py-8">
+      <div class="flex flex-col gap-2 px-4 py-4">
         {@render linksSnippet?.()}
       </div>
     {/if}
@@ -183,13 +184,17 @@
       data-testid="nav-menu-button"
       class:active-shadow={viewLinks}
       type="button"
+      aria-label={translate('common.navigation-menu')}
+      aria-expanded={viewLinks}
+      aria-controls="bottom-navigation-menu"
       onclick={onLinksClick}
     >
       {#if viewLinks}
-        <IconClose height={32} width={32} />
+        <IconClose height={24} width={24} />
       {:else}
-        <Logo height={32} width={32} />
+        <Logo height={24} width={24} />
       {/if}
+      <span>{translate('common.menu')}</span>
     </button>
   {/if}
   {#if showNamespacePicker}
@@ -227,6 +232,9 @@
     data-testid="nav-profile-button"
     class:active-shadow={viewSettings}
     type="button"
+    aria-label={translate('common.user-profile')}
+    aria-expanded={viewSettings}
+    aria-controls="bottom-navigation-menu"
     onclick={onSettingsClick}
   >
     {#if viewSettings}
@@ -255,6 +263,6 @@
   }
 
   .nav-button {
-    @apply relative select-none p-1 text-center align-middle text-xs font-medium uppercase transition-all;
+    @apply relative flex select-none flex-col items-center gap-0.5 p-1 text-center align-middle text-xs font-medium transition-all;
   }
 </style>

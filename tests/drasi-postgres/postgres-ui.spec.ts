@@ -6,8 +6,10 @@ import { z } from 'zod';
 import {
   createPostgresControls,
   decodePostgresResult,
+  isPostgresPluginLoaded,
   parsePostgresFixture,
   type PostgresFixture,
+  postgresHistorySchema,
   type PostgresRow,
 } from '../../scripts/drasi-postgres-fixture';
 import {
@@ -53,34 +55,10 @@ const deliverySchema = z.object({
     diffOrdinal: z.number().optional(),
   }),
   state: z.string(),
-  execution: executionSchema.optional(),
-});
-const historySchema = z.object({
-  history: z.object({
-    events: z.array(
-      z.object({
-        workflowExecutionStartedEventAttributes: z
-          .object({
-            input: z.object({ payloads: z.array(z.unknown()).min(1) }),
-          })
-          .optional(),
-        workflowExecutionSignaledEventAttributes: z
-          .object({
-            signalName: z.string(),
-            input: z.object({ payloads: z.array(z.unknown()).min(1) }),
-          })
-          .optional(),
-        workflowExecutionCompletedEventAttributes: z
-          .object({
-            result: z.object({ payloads: z.array(z.unknown()).min(1) }),
-          })
-          .optional(),
-      }),
-    ),
-  }),
+  execution: executionSchema.partial({ runId: true }).optional(),
 });
 
-test('signed PostgreSQL bootstrap and CDC drive native Watches and actual SDK effects', async ({
+test('PostgreSQL bootstrap and CDC drive native Watches and actual SDK effects without signing', async ({
   page,
   request,
 }) => {
@@ -142,9 +120,7 @@ test('signed PostgreSQL bootstrap and CDC drive native Watches and actual SDK ef
         }),
       });
     await expect(card.getByText(pin.digest, { exact: true })).toBeVisible();
-    await card
-      .getByRole('button', { name: 'Verify and install', exact: true })
-      .click();
+    await card.getByRole('button', { name: 'Install', exact: true }).click();
     const installation = page
       .getByRole('region', { name: 'Installations', exact: true })
       .locator('article')
@@ -159,27 +135,7 @@ test('signed PostgreSQL bootstrap and CDC drive native Watches and actual SDK ef
           `/api/v1/drasi/plugins/installations/${encodeURIComponent(pin.digest)}`,
         );
         expect(response.ok()).toBe(true);
-        const observed = z
-          .object({
-            plugin: z.object({ digest: z.literal(pin.digest) }),
-            hosts: z
-              .array(
-                z.object({
-                  state: z.string(),
-                  verifiedSignerIdentity: z.string().optional(),
-                }),
-              )
-              .optional(),
-          })
-          .parse(await response.json());
-        return (
-          Boolean(observed.hosts?.length) &&
-          observed.hosts?.every(
-            (host) =>
-              host.state === 'PLUGIN_HOST_STATE_LOADED' &&
-              Boolean(host.verifiedSignerIdentity),
-          )
-        );
+        return isPostgresPluginLoaded(await response.json(), pin.digest);
       })
       .toBe(true);
     const details = await request.get(
@@ -301,8 +257,8 @@ test('signed PostgreSQL bootstrap and CDC drive native Watches and actual SDK ef
             },
           );
           expect(history.ok()).toBe(true);
-          const events = historySchema.parse(await history.json()).history
-            .events;
+          const events = postgresHistorySchema.parse(await history.json())
+            .history.events;
           const input = owner
             ? events.find(
                 (event) =>
@@ -415,9 +371,12 @@ test('signed PostgreSQL bootstrap and CDC drive native Watches and actual SDK ef
     await page.goto(`${ns}/queries`);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await page.locator('#query-id').fill(queryId);
+    await page.locator(`#query-source-${sourceId}`).press('Space');
+    await page
+      .getByText('Language, storage and pinned revisions', { exact: true })
+      .click();
     await page.locator('#query-text').fill(run.queryText);
     await page.locator('#query-language').selectOption('cypher');
-    await page.locator(`#query-source-${sourceId}`).press('Space');
     await expect(page.locator('#query-source-revision-0')).toHaveValue(
       sourceRevision,
     );

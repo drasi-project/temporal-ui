@@ -2,19 +2,20 @@
   import {
     ComponentConfiguration,
     PluginCategory,
-    PluginHostState,
     type PluginInstallation,
     type SourceSpec,
   } from '@drasi-project/temporal-watch-contracts/v1';
   import { untrack } from 'svelte';
 
   import ConfigurationEditor from '$lib/components/drasi/configuration-editor.svelte';
+  import GraphSchemaPanel from '$lib/components/drasi/graph-schema-panel.svelte';
   import {
     jsonSchemaSchema,
     parseConfiguration,
     secretReferencesSchema,
     validateConfiguration,
   } from '$lib/drasi/configuration';
+  import { loadedComponents } from '$lib/drasi/connectors';
   import Alert from '$lib/holocene/alert.svelte';
   import Input from '$lib/holocene/input/input.svelte';
   import Textarea from '$lib/holocene/textarea.svelte';
@@ -24,6 +25,7 @@
 
   let {
     initial,
+    initialComponent,
     installations,
     temporalEnabled,
     externalEnabled,
@@ -31,6 +33,7 @@
     onsubmit,
   }: {
     initial?: SourceSpec;
+    initialComponent?: string;
     installations: PluginInstallation[];
     temporalEnabled: boolean;
     externalEnabled: boolean;
@@ -40,32 +43,14 @@
   const initialSpec = untrack(() => initial);
   let id = $state('');
   let kind = $state<'temporal' | 'external'>(
-    initialSpec?.kind?.$case ?? 'temporal',
+    initialSpec?.kind?.$case ??
+      (untrack(() => initialComponent) ? 'external' : 'temporal'),
   );
-  const components = $derived(
-    installations.flatMap((installation) => {
-      const plugin = installation.plugin;
-      if (
-        !plugin?.compatible ||
-        !installation.hosts?.length ||
-        !installation.hosts.every(
-          (host) => host.state === PluginHostState.PLUGIN_HOST_STATE_LOADED,
-        )
-      )
-        return [];
-      return (plugin.descriptors ?? [])
-        .filter((descriptor) => descriptor.supported)
-        .map((descriptor) => ({
-          plugin,
-          descriptor,
-          key: `${plugin.digest}/${descriptor.component}`,
-        }));
-    }),
-  );
+  const components = $derived(loadedComponents(installations));
   let sourceKey = $state(
     initialSpec?.kind?.$case === 'external'
       ? `${initialSpec.kind.value.plugin?.digest}/${initialSpec.kind.value.plugin?.component}`
-      : '',
+      : untrack(() => initialComponent ?? ''),
   );
   let bootstrapKey = $state(
     initialSpec?.bootstrap
@@ -187,6 +172,12 @@
 </script>
 
 <form class="flex flex-col gap-5" onsubmit={submit}>
+  <div>
+    <h2>{initial ? t('drasi.edit-source') : t('drasi.create-source')}</h2>
+    <p class="mt-1 text-sm text-secondary">
+      {t('drasi.source-form-description')}
+    </p>
+  </div>
   {#if !initial}<Input
       id="source-id"
       label={t('drasi.name')}
@@ -212,7 +203,9 @@
   </label>
   {#if kind === 'temporal'}
     <Alert intent="info">{t('drasi.builtin-description')}</Alert>
+    <GraphSchemaPanel expanded={false} />
   {:else}
+    <GraphSchemaPanel temporal={false} expanded={false} />
     {#if !components.length}<Alert intent="warning"
         >{t('drasi.no-loaded-plugins')}</Alert
       >{/if}
@@ -285,6 +278,7 @@
   {/if}
   {#if failure}<Alert intent="error">{failure}</Alert>{/if}
   <Button
+    class="self-start"
     type="submit"
     isLoading={submitting}
     disabled={disabled ||

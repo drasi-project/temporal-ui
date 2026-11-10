@@ -810,7 +810,7 @@ packages:
       postcss-selector-parser: ^7.1.1
 
   '@drasi-project/temporal-watch-contracts@file:vendor/watch-contract.tgz':
-    resolution: {integrity: sha512-g+pGC4lucpmPnbJ8N2ysFwBZIp7xPB67WuecdgqOOG3rkbvdZgU3OOihl3VchYekqTAj7f0eDM7fk9AOjmxARg==, tarball: file:vendor/watch-contract.tgz}
+    resolution: {integrity: sha512-f3spbW6z6WQU5G5fpqwEW+QWF+v46Be5IpAJ4VaEb5QLjUtLNOI5HixdhqIzBBxWhp/mOd4JO4cg2+FWNKh2tw==, tarball: file:vendor/watch-contract.tgz}
     version: 0.1.0
 
   '@emnapi/core@1.11.0':

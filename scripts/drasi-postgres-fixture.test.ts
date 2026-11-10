@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createPostgresControls,
   decodePostgresResult,
+  isPostgresPluginLoaded,
   parsePostgresFixture,
   parsePreparedPostgresRun,
+  postgresHistorySchema,
 } from './drasi-postgres-fixture';
 import { Trigger } from '../vendor/watch-contract/typescript/drasi/watch/v1/service';
 
@@ -55,12 +57,128 @@ const prepared = {
 };
 
 describe('positive PostgreSQL fixture boundary', () => {
+  it('decodes an actual signal result when the receiver started without arguments', () => {
+    const change = {
+      actionId: 'actual-signal',
+      output: { queryRevision: '2', rowIdentity: 'actual-row' },
+      trigger: 'TRIGGER_UPDATE',
+      before: prepared.bootstrapRow,
+      after: prepared.updatedRow,
+    };
+    const payload = (value: unknown) => ({
+      metadata: { encoding: Buffer.from('json/plain').toString('base64') },
+      data: Buffer.from(JSON.stringify(value)).toString('base64'),
+    });
+    const { events } = postgresHistorySchema.parse({
+      history: {
+        events: [
+          { workflowExecutionStartedEventAttributes: {} },
+          {
+            workflowExecutionSignaledEventAttributes: {
+              signalName: fixture.signalName,
+              input: { payloads: [payload(change)] },
+            },
+          },
+          {
+            workflowExecutionCompletedEventAttributes: {
+              result: { payloads: [payload(JSON.stringify(change))] },
+            },
+          },
+        ],
+      },
+    }).history;
+    expect(
+      events[0].workflowExecutionStartedEventAttributes?.input,
+    ).toBeUndefined();
+    const signaled = events.find(
+      (event) =>
+        event.workflowExecutionSignaledEventAttributes?.signalName ===
+        fixture.signalName,
+    )?.workflowExecutionSignaledEventAttributes?.input;
+    const completed = events.find(
+      (event) => event.workflowExecutionCompletedEventAttributes,
+    )?.workflowExecutionCompletedEventAttributes?.result;
+    expect(decodePostgresResult(signaled?.payloads.at(-1)).actionId).toBe(
+      change.actionId,
+    );
+    expect(decodePostgresResult(completed?.payloads.at(-1), true)).toEqual(
+      decodePostgresResult(signaled?.payloads.at(-1)),
+    );
+    expect(() =>
+      decodePostgresResult(
+        events[0].workflowExecutionStartedEventAttributes?.input,
+      ),
+    ).toThrow('canonical appended');
+  });
+
+  it('still rejects absent signal input or completion result', () => {
+    for (const event of [
+      {
+        workflowExecutionSignaledEventAttributes: {
+          signalName: fixture.signalName,
+        },
+      },
+      { workflowExecutionCompletedEventAttributes: {} },
+    ]) {
+      expect(() =>
+        postgresHistorySchema.parse({ history: { events: [event] } }),
+      ).toThrow();
+    }
+  });
+
+  it('accepts unsigned source and bootstrap pins without signer metadata', () => {
+    expect(parsePostgresFixture(rawFixture)).toEqual(rawFixture);
+  });
+
+  it('allows separate source and bootstrap components to share an immutable binary', () => {
+    const shared = {
+      ...rawFixture,
+      postgres: {
+        source: component,
+        bootstrap: {
+          ...component,
+          configuration: { host: '127.0.0.1', batch_size: 100 },
+        },
+      },
+    };
+    const parsed = parsePostgresFixture(shared);
+    expect(parsed.postgres.source.digest).toBe(
+      parsed.postgres.bootstrap.digest,
+    );
+    expect(parsed.postgres.source.configuration).not.toEqual(
+      parsed.postgres.bootstrap.configuration,
+    );
+    expect(parsed).toEqual(shared);
+  });
+
+  it('requires the exact pinned digest and nonempty all-host loading, not a signer', () => {
+    const observed = {
+      plugin: { digest: component.digest },
+      hosts: [{ state: 'PLUGIN_HOST_STATE_LOADED' }],
+    };
+    expect(isPostgresPluginLoaded(observed, component.digest)).toBe(true);
+    for (const hosts of [
+      undefined,
+      [],
+      [{}],
+      [{ state: 'PLUGIN_HOST_STATE_INSTALLED' }],
+      [...observed.hosts, { state: 'PLUGIN_HOST_STATE_FAILED' }],
+    ]) {
+      expect(
+        isPostgresPluginLoaded({ ...observed, hosts }, component.digest),
+      ).toBe(false);
+    }
+    expect(() =>
+      isPostgresPluginLoaded(observed, `sha256:${'b'.repeat(64)}`),
+    ).toThrow();
+  });
+
   it('requires real pins and separate exact-version credential maps', () => {
     expect(() => parsePostgresFixture({})).toThrow('fixture is required');
     expect(() =>
       parsePostgresFixture({
         ...rawFixture,
-        postgres: { source: component, bootstrap: component },
+        postgres: { source: component },
       }),
     ).toThrow('fixture is required');
     for (const source of [

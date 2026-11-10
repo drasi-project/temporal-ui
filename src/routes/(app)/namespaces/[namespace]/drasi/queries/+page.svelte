@@ -2,6 +2,7 @@
   import type {
     Query,
     QuerySpec,
+    ResourceRef,
     Source,
   } from '@drasi-project/temporal-watch-contracts/v1';
 
@@ -11,8 +12,10 @@
   import ResourceList from '$lib/components/drasi/resource-list.svelte';
   import ResourceStatus from '$lib/components/drasi/resource-status.svelte';
   import PageTitle from '$lib/components/page-title.svelte';
+  import { resolveResourceHandoff } from '$lib/drasi/authoring';
   import { resourceIdSchema } from '$lib/drasi/forms';
   import Alert from '$lib/holocene/alert.svelte';
+  import Link from '$lib/holocene/link.svelte';
   import { translate as t } from '$lib/i18n/translate';
   import { Button } from '$lib/io/button';
   import {
@@ -21,6 +24,10 @@
     methodAllowed,
   } from '$lib/services/drasi-service';
   import { coreUserStore } from '$lib/stores/core-user';
+  import {
+    routeForDrasiSources,
+    routeForDrasiWatches,
+  } from '$lib/utilities/route-for';
 
   const coreUser = coreUserStore();
   const namespace = $derived(page.params.namespace);
@@ -43,6 +50,7 @@
   let notice = $state('');
   let nextPage = $state('');
   let confirmDelete = $state(false);
+  let initialSource = $state<ResourceRef>();
   $effect(() => {
     const api = client;
     let active = true;
@@ -52,10 +60,15 @@
     editing = false;
     api
       .listQueries()
-      .then((result) => {
+      .then(async (result) => {
         if (active) {
           items = result.queries ?? [];
           nextPage = result.nextPageToken ?? '';
+          if (
+            page.url.searchParams.has('sourceId') ||
+            page.url.searchParams.has('sourceRevision')
+          )
+            await edit();
         }
       })
       .catch((error) => {
@@ -97,6 +110,16 @@
           sources = [...sources, ...(result.sources ?? [])];
           token = result.nextPageToken ?? '';
         } while (token);
+      }
+      initialSource = undefined;
+      if (!selected) {
+        const handoff = resolveResourceHandoff(page.url.searchParams, sources, {
+          id: 'sourceId',
+          revision: 'sourceRevision',
+        });
+        if (handoff.kind === 'ready') initialSource = handoff.ref;
+        else if (handoff.kind !== 'none')
+          failure = t(`drasi.handoff-${handoff.kind}`);
       }
       editing = true;
     });
@@ -148,6 +171,7 @@
     >{t('drasi.refresh')}</Button
   >
 </header>
+<p class="mb-5 max-w-3xl text-secondary">{t('drasi.queries-description')}</p>
 {#if writeDisabled}<Alert intent="info" class="mb-4"
     >{t('drasi.read-only')}</Alert
   >{/if}
@@ -156,6 +180,9 @@
 <div class="grid gap-6 lg:grid-cols-[18rem_1fr]" aria-busy={busy}>
   <ResourceList
     {items}
+    title={t('drasi.queries')}
+    emptyTitle={t('drasi.queries-empty')}
+    emptyDescription={t('drasi.queries-empty-description')}
     selected={selected?.id}
     onselect={(id) =>
       run(async () => {
@@ -186,6 +213,7 @@
       >
       {#key selected?.id}<QueryForm
           initial={selected?.spec}
+          {initialSource}
           {sources}
           {capabilities}
           disabled={busy ||
@@ -247,6 +275,31 @@
             2,
           )}</pre>
       </details>
+      <div class="rounded-lg border border-primary bg-surface-primary p-4">
+        <h3 class="font-semibold">{t('drasi.next-watch')}</h3>
+        <p class="my-2 text-sm text-secondary">
+          {t('drasi.start-query-description')}
+        </p>
+        {#if allowed('ListWatches') && allowed('CreateWatch') && selected.id && selected.revision}
+          <Link
+            href={`${routeForDrasiWatches({ namespace })}?${new URLSearchParams({ queryId: selected.id, queryRevision: selected.revision })}`}
+            disabled={writeDisabled}>{t('drasi.create-watch')}</Link
+          >
+        {/if}
+      </div>
+    {:else}
+      <div
+        class="flex flex-col items-start gap-4 rounded-lg border border-dashed border-primary p-6"
+      >
+        <h2>{t('drasi.queries-empty')}</h2>
+        <p class="max-w-xl text-sm text-secondary">
+          {t('drasi.queries-empty-description')}
+        </p>
+        {#if allowed('ListSources')}<Link
+            href={routeForDrasiSources({ namespace })}
+            >{t('drasi.sources')}</Link
+          >{/if}
+      </div>
     {/if}
   </section>
 </div>

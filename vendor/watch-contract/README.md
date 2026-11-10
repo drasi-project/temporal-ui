@@ -27,6 +27,22 @@ Do not pass the in-memory union directly to `JSON.stringify`.
 Imported Temporal and Google TypeScript files are generated from pinned inputs;
 applications need no runtime dependency on the Temporal server or Node APIs.
 
+## Temporal source graph schema
+
+`schema/temporal-execution-state.json` describes the built-in source's queryable
+graph data. The Node package exports it as
+`@drasi-project/temporal-watch-contracts/temporal-execution-state`.
+It is a versioned reference for labels, identity and `data.*` properties, types,
+optional fields, enum strings and relationships. It is not a connector
+configuration schema or a claim that an external connector is loaded.
+
+The server's `TestTemporalGraphSchemaMatchesProjection` checks the reference
+against the actual History projection, the complete `Feed*` field declarations
+and their serialized values. Workflow status values are case-sensitive strings
+such as `Running` and `Completed`, not protobuf names such as
+`WORKFLOW_EXECUTION_STATUS_COMPLETED`. Query builders should use this reference
+rather than infer a schema from whichever rows happen to exist.
+
 ## Unpublished development pin
 
 Before a public contract revision is available, create a local content-addressed
@@ -107,6 +123,14 @@ revision. `ResourceRef` pins an ID and nonzero revision in the same namespace.
 `SourceSpec` selects the built-in Temporal source or an installed external source,
 with an optional separate external bootstrap component. `QuerySpec` pins sources,
 language, query text, and an administrator-configured persistent state store.
+
+New Query Source pins and new Watch Query pins must reference the current resource
+incarnation. An update may retain its existing exact pins, including superseded
+definitions; lifecycle controls and Watch reset also preserve those pins. A new
+Watch may pin a current Query that itself retains older Source pins. Changing a
+direct pin cannot revive a superseded incarnation, including after deletion and
+recreation. This policy permits permanent retirement of unreferenced native nodes.
+Deploy it to every frontend and History registry owner before enabling retirement.
 
 `SecretReference` contains an administrator provider ID, key and immutable
 `version`, never a secret value. Fresh Source definitions and replacements require

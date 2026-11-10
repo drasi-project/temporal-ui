@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const expected =
-  '5b427db4c7d216a8a5603378a26f94d1fe816e6b4659c04015649200c50dfa9d';
+  '763235a29239a7002d2aeaac8470d66218ca8a6d1163eab21e15e4b13493e052';
 const archive = new URL('../vendor/watch-contract.tgz', import.meta.url);
 const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
 if (digest !== expected) {
